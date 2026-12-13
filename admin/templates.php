@@ -1,14 +1,17 @@
 <?php
 return [
-    '🖼️ Media Message (Image/Video)' => [
-        'media_url' => 'https://...',
-        'click_url' => 'https://...',
-        'is_active' => true
+    '🖼️ Native Message (Image)' => [
+        'mediaUrl' => 'https://...',
+        'clickUrl' => 'https://...',
+        'message' => 'Write your message here...',
+        'isActive' => true
     ],
     '✉️ Text Message' => [
         'title' => 'Notice',
-        'body' => 'Write your message here...',
+        'message' => 'Write your message here...',
         'button' => 'OK',
-        'is_active' => true
+        'url' => 'https://...',
+        'urlButton' => 'Open Link',
+        'isActive' => true
     ]
 ];
