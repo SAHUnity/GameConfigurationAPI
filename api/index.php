@@ -4,6 +4,7 @@ use App\CacheService;
 use App\Config;
 use App\Database;
 use App\Models\Game;
+use App\RateLimitCleaner;
 use App\Utils\Response;
 
 // 1. Load Autoloader & Config
@@ -54,7 +55,7 @@ if ($fp && flock($fp, LOCK_EX)) {
     $data = $content ? json_decode($content, true) : null;
     $now = time();
     
-    if (!$data || ($now - $data['start_time'] > 60)) {
+    if (!$data || ($now - $data['start_time'] > $period)) {
         $data = [
             'start_time' => $now,
             'count' => 1
@@ -76,6 +77,19 @@ if ($fp && flock($fp, LOCK_EX)) {
     fclose($fp);
 } else {
     if ($fp) fclose($fp);
+}
+
+if (mt_rand(1, 200) === 1 && (new RateLimitCleaner($rateLimitDir))->shouldRunAutoGc(300)) {
+    register_shutdown_function(static function () use ($rateLimitDir, $period): void {
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
+        } elseif (function_exists('litespeed_finish_request')) {
+            @litespeed_finish_request();
+        }
+        $cleaner = new RateLimitCleaner($rateLimitDir);
+        // Strictly bounded: max 1000 files scanned, max 15ms execution time
+        $cleaner->clean(ttlSeconds: $period * 2, maxFiles: 1000, maxTimeMs: 15.0);
+    });
 }
 
 $apiKey = $_SERVER['HTTP_X_API_KEY'] ?? null;

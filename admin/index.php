@@ -5,6 +5,7 @@ use App\CacheService;
 use App\Config;
 use App\Models\Configuration;
 use App\Models\Game;
+use App\RateLimitCleaner;
 
 // Setup & Auth
 $possiblePaths = [
@@ -37,6 +38,7 @@ if (!Auth::check()) {
 // 2. Handle Actions
 $message = '';
 $error = '';
+$cleaner = new RateLimitCleaner($rootPath . 'var/rate_limit/');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
@@ -117,10 +119,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
+        if ($action === 'clean_rate_limits') {
+            $res = $cleaner->clean(ttlSeconds: 120, maxFiles: 50000, maxTimeMs: 2000.0, forceAll: false);
+            $message = "Cleaned {$res['deleted']} expired rate-limit files ({$res['elapsed_ms']} ms).";
+        }
+
+        if ($action === 'purge_rate_limits') {
+            $res = $cleaner->clean(forceAll: true, maxFiles: 50000, maxTimeMs: 2000.0);
+            $message = "Purged {$res['deleted']} rate-limit files ({$res['elapsed_ms']} ms).";
+        }
+
     } catch (Exception $e) {
         $error = $e->getMessage();
     }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'GET' && $cleaner->shouldRunAutoGc(300)) {
+    $cleaner->clean(ttlSeconds: 120, maxFiles: 2000, maxTimeMs: 50.0);
 }
+
+$rlStats = $cleaner->getStats(120);
+$rlSizeFormatted = $rlStats['total_bytes'] >= 1048576
+    ? number_format($rlStats['total_bytes'] / 1048576, 2) . ' MB'
+    : number_format($rlStats['total_bytes'] / 1024, 1) . ' KB';
 
 $games = Game::getAll();
 $activeGameId = (int)($_GET['game_id'] ?? ($_POST['game_id'] ?? 0));
@@ -199,6 +218,31 @@ if ($activeGameId) {
                             <?= htmlspecialchars($game['name']) ?>
                         </a>
                     <?php endforeach; ?>
+                </div>
+
+                <div class="card mt-4">
+                    <div class="card-body p-2">
+                        <h6 class="card-title mb-2 fs-6">Rate Limit Storage</h6>
+                        <div class="small text-muted mb-1">
+                            Files: <strong><?= number_format($rlStats['total_files']) ?><?= $rlStats['capped'] ? '+' : '' ?></strong>
+                            (<?= $rlSizeFormatted ?>)
+                        </div>
+                        <div class="mb-2">
+                            <span class="badge text-bg-light border text-dark">
+                                Active: <?= number_format($rlStats['active_files']) ?> | Expired: <?= number_format($rlStats['expired_files']) ?>
+                            </span>
+                        </div>
+                        <div class="d-flex gap-1">
+                            <form method="POST" class="flex-fill">
+                                <input type="hidden" name="action" value="clean_rate_limits">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm w-100">Clean Expired</button>
+                            </form>
+                            <form method="POST" class="flex-fill" onsubmit="return confirm('Reset all active rate limits and delete all bucket files?');">
+                                <input type="hidden" name="action" value="purge_rate_limits">
+                                <button type="submit" class="btn btn-outline-warning btn-sm w-100">Purge All</button>
+                            </form>
+                        </div>
+                    </div>
                 </div>
 
                 <form method="POST" class="mt-4 border-top pt-3">

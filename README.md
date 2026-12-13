@@ -113,6 +113,15 @@ $period = 60;  // Time window in seconds
 ### Performance Pro-Tip (cPanel)
 If your game has high traffic, your Apache `access_log` will grow rapidly because it writes a line of text for every single API request. For maximum performance, ask your host to **disable access logging specifically for the `/api/` directory**.
 
+### Rate-Limit Storage & Garbage Collection
+To prevent expired `var/rate_limit/*.bucket` files from exhausting disk space and cPanel inode quotas:
+- **Automatic Background GC:** `api/index.php` triggers a probabilistic (0.5% chance, throttled via `.gc_marker` to at most once every 5 minutes) non-blocking shutdown cleanup using `\FilesystemIterator` ($O(1)$ memory), capped at 1,000 files and 15 ms per run so API latency is unaffected.
+- **Admin Panel Widget:** The **Rate Limit Storage** card in the `admin/` sidebar displays live `.bucket` file counts, disk usage, and active/expired breakdowns, with one-click **Clean Expired** and **Purge All** buttons.
+- **Optional cPanel Cron Job:** For ultra-high-traffic servers, schedule an uncapped CLI sweep every 15 minutes (pass `--all` to purge active buckets as well):
+  ```cron
+  */15 * * * * php /path/to/tools/cleanup_rate_limits.php >/dev/null 2>&1
+  ```
+
 ---
 
 ## 🛠️ Included Testing Tools
